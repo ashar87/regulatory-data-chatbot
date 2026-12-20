@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="220" height="56" viewBox="0 0 220 56">
+  <rect x="2" y="6" width="44" height="44" rx="8" fill="#505a5f"/>
+  <path d="M14 36V26h5v10zm7.5 0V18h5v18zm7.5 0V23h5v13z" fill="#fff"/>
+  <text x="58" y="35" font-family="Arial, Helvetica, sans-serif" font-size="20" font-weight="700" fill="#383f43">Demo Portal</text>
+</svg>
