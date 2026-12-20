@@ -1,4 +1,4 @@
-import { GoogleGenAI, Type, type Part, type FunctionDeclaration } from "@google/genai";
+import { GoogleGenAI, Type, ThinkingLevel, type Part, type FunctionDeclaration } from "@google/genai";
 import { searchNSMByCompany, searchNSMByLEI, searchNSMByContent, fetchPDFSummary, searchFIRDS, searchFITRS /*, getShortPositions*/ } from "@/lib/fca-tools";
 import { isBedrockAvailable, isBedrockAuthError, toAnthropicTools, runBedrockLoop } from "@/lib/bedrock-provider";
 
@@ -155,7 +155,7 @@ Do NOT use this to find a company's own filings — use search_nsm_by_company fo
       properties: {
         keywords: {
           type: Type.STRING,
-          description: "Keywords or phrase to search for inside document content",
+          description: "A short phrase as it would appear in a document, e.g. 'climate risk'. It is matched exactly, so leave out filler words.",
         },
         filing_type: {
           type: Type.STRING,
@@ -521,12 +521,12 @@ export async function POST(req: Request) {
             (keyIndex) => {
               const client = makeClient(apiKeys[keyIndex]);
               const chat = client.chats.create({
-                model: "gemini-2.5-flash",
+                model: process.env.GEMINI_MODEL || "gemini-3.8-flash",
                 history: localHistory,
                 config: {
                   systemInstruction: SYSTEM_PROMPT,
                   tools: [{ functionDeclarations: TOOL_DECLARATIONS }],
-                  thinkingConfig: { thinkingBudget: 0 },
+                  thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
                 },
               });
               return chat.sendMessage({ message: currentMessage });
@@ -573,6 +573,7 @@ export async function POST(req: Request) {
                 const annotated = annotateToolOutput(fc.name ?? "", output);
                 return {
                   functionResponse: {
+                    id: fc.id,
                     name: fc.name ?? "",
                     response: { result: JSON.stringify(annotated) },
                   },
@@ -586,13 +587,13 @@ export async function POST(req: Request) {
             const sentParts: Part[] = typeof currentMessage === "string"
               ? [{ text: currentMessage }]
               : (currentMessage as Part[]);
-            const modelFunctionCallParts: Part[] = functionCalls.map((fc) => ({
-              functionCall: { name: fc.name ?? "", args: (fc.args ?? {}) as Record<string, unknown> },
-            }));
+            // Keep the model's parts exactly as returned: they carry the thought signatures
+            // that must be sent back with the function calls.
+            const modelParts: Part[] = response.candidates?.[0]?.content?.parts ?? [];
             localHistory = [
               ...localHistory,
               { role: "user", parts: sentParts },
-              { role: "model", parts: modelFunctionCallParts },
+              { role: "model", parts: modelParts },
             ];
 
             sendStatus("Processing results…");

@@ -19,25 +19,65 @@ Questions it is designed to handle:
 ## What it does
 
 - **Tool calling:** the model picks between searches by company name, LEI or document text in the National Storage Mechanism (NSM), plus lookups in FIRDS (instruments) and FITRS (transparency data)
-- **Reads documents:** pulls text from PDF filings to answer questions about their contents
+- **Finds topics:** searches the text of all filings for an exact phrase, such as "climate risk"
+- **Reads documents:** pulls text from PDF and HTML filings to answer questions about their contents
 - **Narrows broad questions:** searches first, then asks which filing type or year you meant
 - **Stays on topic:** filters out unrelated questions and common prompt injection attempts
 - **Streams answers,** showing what it is doing while it works
 
 There are also conventional search pages for NSM, FIRDS and FITRS.
 
-## How it works
+## Architecture
 
-```
-Chat widget ──> /api/chat ──> input filter ──> language model
-                                                  │  ▲
-                                       tool calls │  │ results
-                                                  ▼  │
-                                   NSM · FIRDS · FITRS · PDF text
-              <── streamed answer
+```mermaid
+flowchart TB
+    subgraph Browser
+        widget["Chat widget"]
+        pages["Search pages<br/>NSM, FIRDS, FITRS"]
+    end
+
+    subgraph Server["Next.js server"]
+        chat["Chat API<br/>/api/chat"]
+        checks["Rate limit and input filter"]
+        loop["Tool-calling loop<br/>up to 5 turns"]
+        rest["Search APIs<br/>/api/nsm, /api/firds, /api/fitrs"]
+        tools["Data layer<br/>fca-tools.ts"]
+        cache[("NSM results cache<br/>in memory")]
+    end
+
+    subgraph Models["Language models"]
+        gemini["Gemini 3.8 Flash"]
+        bedrock["AWS Bedrock<br/>optional"]
+    end
+
+    subgraph Data["FCA public data"]
+        search["Search endpoints<br/>NSM, FIRDS, FITRS"]
+        docs["Filings and data files"]
+    end
+
+    widget -->|question| chat
+    chat -.->|streamed answer| widget
+    chat --> checks --> loop
+    loop <--> gemini
+    loop <-.-> bedrock
+    loop -->|tool calls| tools
+    pages --> rest
+    rest --> tools
+    rest -->|FITRS files| docs
+    tools <--> cache
+    tools --> search
+    tools --> docs
 ```
 
-The model is Gemini 2.5 Flash. AWS Bedrock can be used as the primary model instead, with Gemini as the fallback.
+### How a question is answered
+
+1. The chat widget sends the conversation to `/api/chat`.
+2. The server applies a rate limit and screens out off-topic questions.
+3. The model chooses a tool, such as a company search or a topic search.
+4. The server runs it against the live data and hands the results back to the model.
+5. The model either calls another tool, for example to read a filing, or writes the answer, which is streamed to the browser.
+
+The model is Gemini 3.8 Flash by default (set `GEMINI_MODEL` to change it). AWS Bedrock can be used as the primary model instead, with Gemini as the fallback.
 
 Built with Next.js 14 (App Router), TypeScript and Tailwind CSS.
 
@@ -56,6 +96,9 @@ Open http://localhost:3000.
 ## Limitations
 
 - The data comes from the endpoints behind the public portal, not a documented developer API. They can change without notice and may refuse requests, particularly from cloud hosting.
+- Topic searches match the exact phrase, so they can miss other wordings. Results are ordered by date, not relevance.
+- The assistant reads an excerpt of up to 50,000 characters, so answers about long reports may be incomplete.
+- Filtering a topic search to prospectuses currently returns nothing.
 - Short selling data is not connected yet.
 - Caching and rate limiting are held in memory, so they reset when the server restarts.
 - This is a prototype, not production software.

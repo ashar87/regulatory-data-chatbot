@@ -297,7 +297,7 @@ export async function searchNSMByContent(params: {
   const from = (params.page ?? 0) * 10;
 
   const criteria: unknown[] = [
-    { name: "document_content", value: [params.keywords, params.matchMode ?? "any_word"] },
+    { name: "document_content", value: [params.keywords, params.matchMode ?? "exact_match"] },
     { name: "latest_flag", value: "Y" },
   ];
   if (params.filing_type) {
